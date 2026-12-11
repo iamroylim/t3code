@@ -270,9 +270,15 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     path,
     path.join(input.userHome, ".gemini"),
   );
+  const [profileConfigSkills, profileCliSkills] = antigravityUserSkillDirectories(
+    path,
+    input.profileDirectory,
+  );
   const roots = [
+    { directory: profileConfigSkills, scope: "user" },
     { directory: configSkills, scope: "user" },
     { directory: path.resolve(input.cwd, ".gemini", "skills"), scope: "project" },
+    { directory: profileCliSkills, scope: "user" },
     { directory: cliSkills, scope: "user" },
     { directory: path.resolve(input.cwd, ".agents", "skills"), scope: "project", agentRoot: true },
     { directory: path.resolve(input.cwd, ".agent", "skills"), scope: "project", agentRoot: true },
@@ -414,7 +420,13 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     }
   });
 
+  const visitedUserDirectories = new Set<string>();
   for (const root of roots) {
+    if (root.scope === "user") {
+      const resolved = yield* readIfPresent(fileSystem.realPath(root.directory), root.directory);
+      if (resolved === undefined || visitedUserDirectories.has(resolved)) continue;
+      visitedUserDirectories.add(resolved);
+    }
     yield* scanDirectory(root.directory, root.scope, root.agentRoot ? "agent-root" : "directory");
   }
 

@@ -58,6 +58,27 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
     }),
   );
 
+  it.effect("prefers a profile-local skill over its native duplicate", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const input = yield* makeWorkspace();
+      const contents = "---\nname: global-skill\ndescription: Shared skill.\n---\n";
+      yield* writeSkill(
+        path.join(input.userHome, ".gemini", "config", "skills", "global-skill"),
+        contents,
+      );
+      const profilePath = yield* writeSkill(
+        path.join(input.profileDirectory, "config", "skills", "global-skill"),
+        contents,
+      );
+      const skills = yield* discoverAntigravitySkills(input);
+      assert.deepEqual(
+        skills.map((skill) => skill.path),
+        [profilePath],
+      );
+    }),
+  );
+
   it.effect("reads skills from enabled plugins in the instance's Antigravity profile", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
