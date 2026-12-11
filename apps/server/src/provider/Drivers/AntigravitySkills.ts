@@ -420,7 +420,13 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     }
   });
 
+  const visitedUserDirectories = new Set<string>();
   for (const root of roots) {
+    if (root.scope === "user") {
+      const resolved = yield* readIfPresent(fileSystem.realPath(root.directory), root.directory);
+      if (resolved === undefined || visitedUserDirectories.has(resolved)) continue;
+      visitedUserDirectories.add(resolved);
+    }
     yield* scanDirectory(root.directory, root.scope, root.agentRoot ? "agent-root" : "directory");
   }
 
