@@ -9724,7 +9724,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       deferred === undefined || command.restartContinuationOfRunId !== undefined
         ? undefined
         : projection.runs.find((run) => run.id === deferred.runId && run.status === "queued");
-    const queueBehindRun = activeRun ?? worktreeMissingRun ?? steerFollowUpSource ?? deferredRun;
+    // A provider wake can arrive after the failure but before recovery arms. Starting
+    // it would hide the limited run from the sweep, even if it only drains output.
+    const wakeFailure =
+      dispatchMode.type === "queue_after_active" &&
+      isBufferedProviderNotification(command) &&
+      latestRun?.status === "failed" &&
+      latestRun.providerInstanceId === modelSelection.instanceId
+        ? latestRootProviderFailure(latestRun, projection.turnItems)
+        : null;
+    const limitedRun =
+      wakeFailure?.class === "usage_limit" &&
+      wakeFailure.resetAt != null &&
+      Date.parse(wakeFailure.resetAt) > DateTime.toEpochMillis(yield* DateTime.now)
+        ? (latestRun ?? undefined)
+        : undefined;
+    const queueBehindRun =
+      activeRun ?? worktreeMissingRun ?? steerFollowUpSource ?? deferredRun ?? limitedRun;
     const pendingMergeBackTransfers = pendingMergeBackTransfersForThread(projection);
     const startsOrQueuesRun =
       dispatchMode.type === "defer_start" ||

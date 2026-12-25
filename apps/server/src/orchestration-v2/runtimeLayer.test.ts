@@ -6129,6 +6129,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("shared application data plane", (
 it.layer(layerTest)("usage-limit recovery", (it) => {
   it.effect.each([
     "resume",
+    "buffered-wake",
     "archive",
     "stop",
     "manual-snooze",
@@ -6218,6 +6219,35 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           },
         ],
       });
+      if (scenario === "buffered-wake") {
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("recovery:wake"),
+          threadId,
+          messageId: MessageId.make("recovery:wake"),
+          text: "Background activity updated",
+          notification: {
+            source: { kind: "background_task" },
+            outcome: "updated",
+            summary: "Background activity updated",
+          },
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "provider",
+        });
+        const pending = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(pending.runs.at(-1)?.status, "queued");
+        assert.equal(pending.runs.at(-1)?.userMessageId, MessageId.make("recovery:wake"));
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const candidates = yield* projections.getLimitRecoveryCandidates({
+          threadId,
+          now,
+          autoResume: true,
+          snooze: true,
+        });
+        assert.equal(candidates[0]?.latestRunId, run.id);
+      }
       const delegated = scenario === "auto-settle" || scenario === "auto-settle-disabled";
       if (delegated) {
         const settings = yield* ServerSettings.ServerSettingsService;
@@ -6274,7 +6304,12 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       const shell = (yield* orchestrator.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
       )!;
-      const arm = limitRecoveryCommand(shell, true, DateTime.toEpochMillis(now), false);
+      const arm = limitRecoveryCommand(
+        shell,
+        true,
+        DateTime.toEpochMillis(now),
+        scenario === "buffered-wake",
+      );
       assert(arm?.type === "thread.metadata.update" && arm.limitRecovery != null);
       const automaticArm = {
         commandId: arm.commandId,
@@ -6285,6 +6320,9 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       let armedShell = (yield* orchestrator.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
       )!;
+      if (scenario === "buffered-wake") {
+        assert.equal(DateTime.toEpochMillis(armedShell.snoozedUntil!), Date.parse(resetAt));
+      }
       if (delegated) {
         assert.equal(DateTime.toEpochMillis(armedShell.updatedAt), DateTime.toEpochMillis(now));
         const error = yield* orchestrator
@@ -6364,10 +6402,12 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       yield* orchestrator.dispatch(resume!);
       yield* orchestrator.dispatch(resume!);
       const after = yield* orchestrator.getThreadProjection(threadId);
-      const resumes = scenario === "resume" || scenario === "auto-settle";
+      const resumes =
+        scenario === "resume" || scenario === "auto-settle" || scenario === "buffered-wake";
       assert.lengthOf(after.runs, before.runs.length + (resumes ? 1 : 0));
       if (resumes) {
         assert.equal(after.runs.at(-1)?.status, "starting");
+        assert.equal(after.runs.at(-1)?.usageLimitContinuationOfRunId, run.id);
       }
     }),
   );
